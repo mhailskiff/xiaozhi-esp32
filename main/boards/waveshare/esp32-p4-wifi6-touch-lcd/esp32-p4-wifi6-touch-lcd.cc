@@ -13,6 +13,9 @@
 #include "esp_lcd_mipi_dsi.h"
 #include "esp_ldo_regulator.h"
 
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
 #if CONFIG_BOARD_TYPE_WAVESHARE_ESP32_P4_WIFI6_TOUCH_LCD_4B
 #include "esp_lcd_st7703.h"
 #elif CONFIG_BOARD_TYPE_WAVESHARE_ESP32_P4_WIFI6_TOUCH_LCD_4_3
@@ -92,6 +95,8 @@ private:
     LcdDisplay *display_;
     EspVideo* camera_ = nullptr;
     PowerSaveTimer* power_save_timer_ = nullptr;
+    esp_lcd_touch_handle_t touch_handle_ = nullptr;
+    TaskHandle_t touch_task_handle_ = nullptr;
 
     esp_err_t i2c_device_probe(uint8_t addr) {
         return i2c_master_probe(i2c_bus_, addr, 100);
@@ -182,12 +187,11 @@ private:
     }
 
     void InitializeTouch() {
-        esp_lcd_touch_handle_t tp;
         esp_lcd_touch_config_t tp_cfg = {
             .x_max = DISPLAY_WIDTH,
             .y_max = DISPLAY_HEIGHT,
             .rst_gpio_num = GPIO_NUM_NC,
-            .int_gpio_num = GPIO_NUM_NC,
+            .int_gpio_num = GPIO_NUM_NC, // Подтверждено: INT не подключен
             .levels = { .reset = 0, .interrupt = 0 },
             .flags = { .swap_xy = 0, .mirror_x = 0, .mirror_y = 0 },
         };
@@ -212,47 +216,54 @@ private:
 
         tp_io_config.scl_speed_hz = 400 * 1000;
         ESP_ERROR_CHECK(esp_lcd_new_panel_io_i2c(i2c_bus_, &tp_io_config, &tp_io_handle));
-        ESP_ERROR_CHECK(esp_lcd_touch_new_i2c_gt911(tp_io_handle, &tp_cfg, &tp));
+        ESP_ERROR_CHECK(esp_lcd_touch_new_i2c_gt911(tp_io_handle, &tp_cfg, &touch_handle_));
 
         const lvgl_port_touch_cfg_t touch_cfg = {
             .disp = lv_display_get_default(),
-            .handle = tp,
+            .handle = touch_handle_,
         };
         lvgl_port_add_touch(&touch_cfg);
         ESP_LOGI(TAG, "Touch initialized");
 
-        // --- НАЧАЛО НОВОГО БЛОКА: создаем прозрачный слой для тача ---
-        // Ждем, пока дисплей инициализируется (этот код вызывается после InitializeLCD)
-        lv_obj_t* screen = lv_scr_act();
-        if (screen) {
-            // Создаем прозрачный объект поверх всего
-            lv_obj_t* touch_layer = lv_obj_create(screen);
-            lv_obj_remove_style_all(touch_layer); // Убираем стили (фон, рамки)
-            lv_obj_set_size(touch_layer, LV_PCT(100), LV_PCT(100)); // На весь экран
-            lv_obj_align(touch_layer, LV_ALIGN_CENTER, 0, 0);
-            lv_obj_add_flag(touch_layer, LV_OBJ_FLAG_CLICKABLE); // Делаем кликабельным
-            
-            // Регистрируем обработчик нажатия (PRESSED срабатывает раньше CLICKED)
-            lv_obj_add_event_cb(touch_layer, [](lv_event_t* e) {
-                auto* self = static_cast<WaveshareEsp32p4*>(lv_event_get_user_data(e));
-                if (!self) return;
+        // Запускаем задачу опроса тача
+        xTaskCreate(touch_poll_task, "touch_poll", 4096, this, 5, &touch_task_handle_);
+        ESP_LOGI(TAG, "Touch polling task started");
+    }
 
-                // 1. Будим таймер сна
-                if (self->power_save_timer_) {
-                    self->power_save_timer_->WakeUp();
-                }
+    static void touch_poll_task(void* arg) {
+        auto* self = static_cast<WaveshareEsp32p4*>(arg);
+        bool was_pressed = false;
 
-                // 2. Запускаем ассистента, если он в режиме ожидания
-                auto& app = Application::GetInstance();
-                if (app.GetDeviceState() == kDeviceStateIdle) {
-                    ESP_LOGI(TAG, "Touch: starting chat");
-                    app.ToggleChatState();
+        while (true) {
+            if (self->touch_handle_) {
+                // Читаем данные
+                esp_lcd_touch_read_data(self->touch_handle_);
+                uint16_t x[1], y[1];
+                uint8_t point_cnt = 0;
+                bool pressed = esp_lcd_touch_get_coordinates(self->touch_handle_, x, y, NULL, &point_cnt, 1);
+
+                if (pressed && point_cnt > 0 && !was_pressed) {
+                    was_pressed = true;
+                    ESP_LOGI(TAG, "Touch detected via polling!");
+
+                    auto& app = Application::GetInstance();
+                    
+                    // Будим таймер сна
+                    if (self->power_save_timer_) {
+                        self->power_save_timer_->WakeUp();
+                    }
+
+                    // Запускаем ассистента, если он в Idle
+                    if (app.GetDeviceState() == kDeviceStateIdle) {
+                        ESP_LOGI(TAG, "Starting chat from touch polling");
+                        app.ToggleChatState();
+                    }
+                } else if (!pressed) {
+                    was_pressed = false;
                 }
-            }, LV_EVENT_PRESSED, this); // Используем PRESSED, а не CLICKED
-            
-            ESP_LOGI(TAG, "Transparent touch layer created");
+            }
+            vTaskDelay(pdMS_TO_TICKS(50)); // Опрос каждые 50 мс
         }
-        // --- КОНЕЦ НОВОГО БЛОКА ---
     }
 
     void InitializeCamera() {
@@ -285,8 +296,6 @@ public:
         InitializeButtons();
         GetBacklight()->RestoreBrightness();
 
-        // Таймер сна: 600 секунд (10 минут) до гашения экрана
-        // Параметры: cpu_freq (не трогаем = -1), sleep_timeout (600с), shutdown_timeout (-1 = нет)
         power_save_timer_ = new PowerSaveTimer(-1, 600, -1);
         power_save_timer_->OnEnterSleepMode([this]() {
             ESP_LOGI(TAG, "Entering sleep mode");
