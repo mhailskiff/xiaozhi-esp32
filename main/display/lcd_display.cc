@@ -969,7 +969,7 @@ lv_obj_add_flag(emoji_image_, LV_OBJ_FLAG_HIDDEN);
     // 2. Часы (верхняя часть)
     clock_label_ = lv_label_create(left_column);
     lv_obj_set_size(clock_label_, 404, 280); // Чуть меньше контейнера
-    lv_obj_set_style_text_font(clock_label_, &lv_font_montserrat_48, 0); // Крупный шрифт
+    lv_obj_set_style_text_font(clock_label_, large_icon_font, 0); // Используем large_icon_font, так как montserrat_48 может не быть
     lv_obj_set_style_text_align(clock_label_, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_text(clock_label_, "00:00"); // Заглушка
 
