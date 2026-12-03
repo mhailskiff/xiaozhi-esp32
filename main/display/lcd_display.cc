@@ -953,6 +953,37 @@ lv_obj_align(emoji_image_, LV_ALIGN_CENTER, 0, 0);
 // Если гифка ровно 400x400, эту строку можно удалить или закомментировать:
 // lv_image_set_scale(emoji_image_, 400); 
 lv_obj_add_flag(emoji_image_, LV_OBJ_FLAG_HIDDEN);
+
+    // --- НАЧАЛО ДОБАВЛЕННОГО КОДА: Часы и Задачи ---
+    
+    // 1. Создаем контейнер для левой колонки (часы + задачи)
+    lv_obj_t* left_column = lv_obj_create(screen);
+    lv_obj_set_size(left_column, 424, 600); // Ширина 424, высота 600
+    lv_obj_align(left_column, LV_ALIGN_TOP_LEFT, 0, 0);
+    lv_obj_set_style_bg_opa(left_column, LV_OPA_TRANSP, 0); // Прозрачный фон
+    lv_obj_set_style_border_width(left_column, 0, 0);
+    lv_obj_set_style_pad_all(left_column, 10, 0);
+    lv_obj_set_flex_flow(left_column, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(left_column, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+    // 2. Часы (верхняя часть)
+    clock_label_ = lv_label_create(left_column);
+    lv_obj_set_size(clock_label_, 404, 280); // Чуть меньше контейнера
+    lv_obj_set_style_text_font(clock_label_, &lv_font_montserrat_48, 0); // Крупный шрифт
+    lv_obj_set_style_text_align(clock_label_, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_text(clock_label_, "00:00"); // Заглушка
+
+    // 3. Задачи (нижняя часть)
+    tasks_label_ = lv_label_create(left_column);
+    lv_obj_set_size(tasks_label_, 404, 280);
+    lv_obj_set_style_text_font(tasks_label_, text_font, 0); // Обычный шрифт
+    lv_label_set_long_mode(tasks_label_, LV_LABEL_LONG_WRAP); // Перенос строк
+    lv_label_set_text(tasks_label_, "Загрузка задач...");
+    lv_obj_set_style_bg_opa(tasks_label_, LV_OPA_20, 0); // Легкий фон для читаемости
+    lv_obj_set_style_bg_color(tasks_label_, lvgl_theme->text_color(), 0);
+    lv_obj_set_style_pad_all(tasks_label_, 10, 0);
+
+    // --- КОНЕЦ ДОБАВЛЕННОГО КОДА ---
     
     /* Middle layer: preview_image_ - centered display */
     preview_image_ = lv_image_create(screen);
@@ -1462,3 +1493,19 @@ void LcdDisplay::SetHideSubtitle(bool hide) {
         }
     }
 }
+
+// --- НАЧАЛО ДОБАВЛЕННОГО КОДА ---
+void LcdDisplay::UpdateTime(const char* time_str) {
+    DisplayLockGuard lock(this);
+    if (clock_label_ != nullptr) {
+        lv_label_set_text(clock_label_, time_str);
+    }
+}
+
+void LcdDisplay::UpdateTasks(const char* tasks_str) {
+    DisplayLockGuard lock(this);
+    if (tasks_label_ != nullptr) {
+        lv_label_set_text(tasks_label_, tasks_str);
+    }
+}
+// --- КОНЕЦ ДОБАВЛЕННОГО КОДА ---
