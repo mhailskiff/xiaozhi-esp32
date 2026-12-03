@@ -34,6 +34,11 @@ protected:
     std::unique_ptr<LvglImage> preview_image_cached_ = nullptr;
     bool hide_subtitle_ = false;  // Control whether to hide chat messages/subtitles
 
+    // --- ДОБАВЛЕННЫЕ ПЕРЕМЕННЫЕ ---
+    lv_obj_t* clock_label_ = nullptr;
+    lv_obj_t* tasks_label_ = nullptr;
+    // ------------------------------
+
     void InitializeLcdThemes();
     void ShowEmotion();
     virtual bool Lock(int timeout_ms = 0) override;
@@ -57,6 +62,11 @@ public:
 
     // Set whether to hide chat messages/subtitles
     virtual void SetHideSubtitle(bool hide) override;
+
+    // --- ДОБАВЛЕННЫЕ МЕТОДЫ ---
+    void UpdateTime(const char* time_str);
+    void UpdateTasks(const char* tasks_str);
+    // --------------------------
 };
 
 // SPI LCD display
